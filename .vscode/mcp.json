@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "git-talk": {
+      "command": "dotnet",
+      "args": [
+        "run",
+        "--project",
+        "./GitTalk/GitTalk.csproj"
+      ],
+      "env": {
+        "DOTNET_ENVIRONMENT": "Development"
+      }
+    }
+  }
+}
