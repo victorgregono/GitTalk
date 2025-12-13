@@ -8,6 +8,11 @@ namespace GitTalk.Services;
 public sealed class GitService : IGitService
 {
     private readonly ILogger<GitService> _logger;
+    private const string DefaultRemote = "origin";
+    private const string DefaultResetMode = "mixed";
+    private const string DefaultEmail = "user@example.com";
+    private const string GitConfigUserName = "user.name";
+    private const string GitConfigUserEmail = "user.email";
 
     public GitService(ILogger<GitService> logger)
     {
@@ -60,10 +65,28 @@ public sealed class GitService : IGitService
     public Task<GitStatusInfo> GetStatusAsync(string repositoryPath)
     {
         using var repo = OpenRepository(repositoryPath);
-        
         var status = repo.RetrieveStatus();
-        var files = new List<string>();
+        
+        var (added, modified, deleted, untracked, files) = ProcessStatusFiles(status);
 
+        var statusInfo = new GitStatusInfo
+        {
+            Added = added,
+            Modified = modified,
+            Deleted = deleted,
+            Untracked = untracked,
+            Files = files,
+            CurrentBranch = repo.Head.FriendlyName,
+            IsClean = !status.IsDirty
+        };
+
+        return Task.FromResult(statusInfo);
+    }
+
+    private static (int added, int modified, int deleted, int untracked, List<string> files) 
+        ProcessStatusFiles(RepositoryStatus status)
+    {
+        var files = new List<string>();
         var added = 0;
         var modified = 0;
         var deleted = 0;
@@ -85,18 +108,7 @@ public sealed class GitService : IGitService
                 untracked++;
         }
 
-        var statusInfo = new GitStatusInfo
-        {
-            Added = added,
-            Modified = modified,
-            Deleted = deleted,
-            Untracked = untracked,
-            Files = files,
-            CurrentBranch = repo.Head.FriendlyName,
-            IsClean = !status.IsDirty
-        };
-
-        return Task.FromResult(statusInfo);
+        return (added, modified, deleted, untracked, files);
     }
 
     public Task<GitOperationResult> StageFilesAsync(string repositoryPath, params string[] files)
@@ -173,7 +185,7 @@ public sealed class GitService : IGitService
         {
             using var repo = OpenRepository(repositoryPath);
             
-            var remoteName = remote ?? "origin";
+            var remoteName = remote ?? DefaultRemote;
             var branchName = branch ?? repo.Head.FriendlyName;
             
             var remoteBranch = repo.Network.Remotes[remoteName];
@@ -337,23 +349,15 @@ public sealed class GitService : IGitService
         return Task.FromResult<IReadOnlyList<CommitInfo>>(commits);
     }
 
-    public Task<GitOperationResult> ResetAsync(string repositoryPath, string mode = "mixed", 
+    public Task<GitOperationResult> ResetAsync(string repositoryPath, string mode = DefaultResetMode, 
         string? commit = null)
     {
         try
         {
             using var repo = OpenRepository(repositoryPath);
             
-            var resetMode = mode.ToLower() switch
-            {
-                "soft" => ResetMode.Soft,
-                "hard" => ResetMode.Hard,
-                _ => ResetMode.Mixed
-            };
-
-            var targetCommit = string.IsNullOrWhiteSpace(commit) 
-                ? repo.Head.Tip 
-                : repo.Lookup<Commit>(commit);
+            var resetMode = ParseResetMode(mode);
+            var targetCommit = GetTargetCommit(repo, commit);
 
             if (targetCommit == null)
             {
@@ -371,6 +375,23 @@ public sealed class GitService : IGitService
             return Task.FromResult(GitOperationResult.CreateFailure(
                 "Failed to reset", ex.Message));
         }
+    }
+
+    private static ResetMode ParseResetMode(string mode)
+    {
+        return mode.ToLower() switch
+        {
+            "soft" => ResetMode.Soft,
+            "hard" => ResetMode.Hard,
+            _ => ResetMode.Mixed
+        };
+    }
+
+    private static Commit? GetTargetCommit(Repository repo, string? commit)
+    {
+        return string.IsNullOrWhiteSpace(commit) 
+            ? repo.Head.Tip 
+            : repo.Lookup<Commit>(commit);
     }
 
     public Task<GitOperationResult> StashAsync(string repositoryPath, string? message = null)
@@ -445,7 +466,7 @@ public sealed class GitService : IGitService
         {
             using var repo = OpenRepository(repositoryPath);
             
-            var remoteName = remote ?? "origin";
+            var remoteName = remote ?? DefaultRemote;
             var remoteObj = repo.Network.Remotes[remoteName];
             
             if (remoteObj == null)
@@ -512,8 +533,8 @@ public sealed class GitService : IGitService
         }
 
         var config = repo.Config;
-        var configAuthor = config.Get<string>("user.name")?.Value ?? Environment.UserName;
-        var configEmail = config.Get<string>("user.email")?.Value ?? "user@example.com";
+        var configAuthor = config.Get<string>(GitConfigUserName)?.Value ?? Environment.UserName;
+        var configEmail = config.Get<string>(GitConfigUserEmail)?.Value ?? DefaultEmail;
 
         return new Signature(configAuthor, configEmail, DateTimeOffset.Now);
     }

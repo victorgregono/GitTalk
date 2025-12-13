@@ -10,6 +10,12 @@ public sealed class GitMcpServer
     private readonly IGitService _gitService;
     private readonly ILogger<GitMcpServer> _logger;
     private readonly Dictionary<string, ToolDefinition> _tools;
+    
+    private const string JsonRpcVersion = "2.0";
+    private const string ProtocolVersion = "2024-11-05";
+    private const string ServerName = "git-talk";
+    private const string ServerVersion = "1.0.0";
+    private const string DefaultResetMode = "mixed";
 
     public GitMcpServer(IGitService gitService, ILogger<GitMcpServer> logger)
     {
@@ -512,19 +518,42 @@ public sealed class GitMcpServer
         _tools[name] = new ToolDefinition(name, description, inputSchema, handler);
     }
 
+    private static string GetRequiredString(IDictionary<string, object?> args, string key)
+    {
+        return args[key]?.ToString() ?? throw new ArgumentException($"{key} is required");
+    }
+
+    private static string? GetOptionalString(IDictionary<string, object?> args, string key)
+    {
+        return args.TryGetValue(key, out var value) ? value?.ToString() : null;
+    }
+
+    private static bool GetOptionalBool(IDictionary<string, object?> args, string key, bool defaultValue = false)
+    {
+        if (!args.TryGetValue(key, out var value))
+            return defaultValue;
+        
+        return Convert.ToBoolean(value);
+    }
+
+    private static int GetOptionalInt(IDictionary<string, object?> args, string key, int defaultValue)
+    {
+        return args.TryGetValue(key, out var value) ? Convert.ToInt32(value) : defaultValue;
+    }
+
     // Tool Execution Methods
     private async Task<object> ExecuteGitInitAsync(IDictionary<string, object?> args)
     {
-        var path = args["path"]?.ToString() ?? throw new ArgumentException("path is required");
+        var path = GetRequiredString(args, "path");
         var result = await _gitService.InitializeRepositoryAsync(path);
         return FormatResult(result);
     }
 
     private async Task<object> ExecuteGitCloneAsync(IDictionary<string, object?> args)
     {
-        var url = args["url"]?.ToString() ?? throw new ArgumentException("url is required");
-        var localPath = args["localPath"]?.ToString() ?? throw new ArgumentException("localPath is required");
-        var branch = args.TryGetValue("branch", out var b) ? b?.ToString() : null;
+        var url = GetRequiredString(args, "url");
+        var localPath = GetRequiredString(args, "localPath");
+        var branch = GetOptionalString(args, "branch");
         
         var result = await _gitService.CloneRepositoryAsync(url, localPath, branch);
         return FormatResult(result);
@@ -532,7 +561,7 @@ public sealed class GitMcpServer
 
     private async Task<object> ExecuteGitStatusAsync(IDictionary<string, object?> args)
     {
-        var path = args["repositoryPath"]?.ToString() ?? throw new ArgumentException("repositoryPath is required");
+        var path = GetRequiredString(args, "repositoryPath");
         var status = await _gitService.GetStatusAsync(path);
         return new
         {
@@ -562,10 +591,10 @@ public sealed class GitMcpServer
 
     private async Task<object> ExecuteGitCommitAsync(IDictionary<string, object?> args)
     {
-        var path = args["repositoryPath"]?.ToString() ?? throw new ArgumentException("repositoryPath is required");
-        var message = args["message"]?.ToString() ?? throw new ArgumentException("message is required");
-        var author = args.TryGetValue("author", out var a) ? a?.ToString() : null;
-        var email = args.TryGetValue("email", out var e) ? e?.ToString() : null;
+        var path = GetRequiredString(args, "repositoryPath");
+        var message = GetRequiredString(args, "message");
+        var author = GetOptionalString(args, "author");
+        var email = GetOptionalString(args, "email");
         
         var result = await _gitService.CommitAsync(path, message, author, email);
         return FormatResult(result);
@@ -573,9 +602,9 @@ public sealed class GitMcpServer
 
     private async Task<object> ExecuteGitPushAsync(IDictionary<string, object?> args)
     {
-        var path = args["repositoryPath"]?.ToString() ?? throw new ArgumentException("repositoryPath is required");
-        var remote = args.TryGetValue("remote", out var r) ? r?.ToString() : null;
-        var branch = args.TryGetValue("branch", out var b) ? b?.ToString() : null;
+        var path = GetRequiredString(args, "repositoryPath");
+        var remote = GetOptionalString(args, "remote");
+        var branch = GetOptionalString(args, "branch");
         
         var result = await _gitService.PushAsync(path, remote, branch);
         return FormatResult(result);
@@ -583,9 +612,9 @@ public sealed class GitMcpServer
 
     private async Task<object> ExecuteGitPullAsync(IDictionary<string, object?> args)
     {
-        var path = args["repositoryPath"]?.ToString() ?? throw new ArgumentException("repositoryPath is required");
-        var remote = args.TryGetValue("remote", out var r) ? r?.ToString() : null;
-        var branch = args.TryGetValue("branch", out var b) ? b?.ToString() : null;
+        var path = GetRequiredString(args, "repositoryPath");
+        var remote = GetOptionalString(args, "remote");
+        var branch = GetOptionalString(args, "branch");
         
         var result = await _gitService.PullAsync(path, remote, branch);
         return FormatResult(result);
@@ -593,9 +622,9 @@ public sealed class GitMcpServer
 
     private async Task<object> ExecuteGitBranchCreateAsync(IDictionary<string, object?> args)
     {
-        var path = args["repositoryPath"]?.ToString() ?? throw new ArgumentException("repositoryPath is required");
-        var branchName = args["branchName"]?.ToString() ?? throw new ArgumentException("branchName is required");
-        var checkout = args.TryGetValue("checkout", out var c) && Convert.ToBoolean(c);
+        var path = GetRequiredString(args, "repositoryPath");
+        var branchName = GetRequiredString(args, "branchName");
+        var checkout = GetOptionalBool(args, "checkout");
         
         var result = await _gitService.CreateBranchAsync(path, branchName, checkout);
         return FormatResult(result);
@@ -603,8 +632,8 @@ public sealed class GitMcpServer
 
     private async Task<object> ExecuteGitCheckoutAsync(IDictionary<string, object?> args)
     {
-        var path = args["repositoryPath"]?.ToString() ?? throw new ArgumentException("repositoryPath is required");
-        var branchName = args["branchName"]?.ToString() ?? throw new ArgumentException("branchName is required");
+        var path = GetRequiredString(args, "repositoryPath");
+        var branchName = GetRequiredString(args, "branchName");
         
         var result = await _gitService.CheckoutBranchAsync(path, branchName);
         return FormatResult(result);
@@ -612,8 +641,8 @@ public sealed class GitMcpServer
 
     private async Task<object> ExecuteGitMergeAsync(IDictionary<string, object?> args)
     {
-        var path = args["repositoryPath"]?.ToString() ?? throw new ArgumentException("repositoryPath is required");
-        var branchName = args["branchName"]?.ToString() ?? throw new ArgumentException("branchName is required");
+        var path = GetRequiredString(args, "repositoryPath");
+        var branchName = GetRequiredString(args, "branchName");
         
         var result = await _gitService.MergeBranchAsync(path, branchName);
         return FormatResult(result);
@@ -621,8 +650,8 @@ public sealed class GitMcpServer
 
     private async Task<object> ExecuteGitBranchListAsync(IDictionary<string, object?> args)
     {
-        var path = args["repositoryPath"]?.ToString() ?? throw new ArgumentException("repositoryPath is required");
-        var includeRemote = args.TryGetValue("includeRemote", out var ir) && Convert.ToBoolean(ir);
+        var path = GetRequiredString(args, "repositoryPath");
+        var includeRemote = GetOptionalBool(args, "includeRemote");
         
         var branches = await _gitService.GetBranchesAsync(path, includeRemote);
         return new { success = true, data = branches, count = branches.Count };
@@ -630,8 +659,8 @@ public sealed class GitMcpServer
 
     private async Task<object> ExecuteGitLogAsync(IDictionary<string, object?> args)
     {
-        var path = args["repositoryPath"]?.ToString() ?? throw new ArgumentException("repositoryPath is required");
-        var count = args.TryGetValue("count", out var c) ? Convert.ToInt32(c) : 10;
+        var path = GetRequiredString(args, "repositoryPath");
+        var count = GetOptionalInt(args, "count", 10);
         
         var commits = await _gitService.GetCommitHistoryAsync(path, count);
         return new { success = true, data = commits, count = commits.Count };
@@ -639,8 +668,8 @@ public sealed class GitMcpServer
 
     private async Task<object> ExecuteGitStashAsync(IDictionary<string, object?> args)
     {
-        var path = args["repositoryPath"]?.ToString() ?? throw new ArgumentException("repositoryPath is required");
-        var message = args.TryGetValue("message", out var m) ? m?.ToString() : null;
+        var path = GetRequiredString(args, "repositoryPath");
+        var message = GetOptionalString(args, "message");
         
         var result = await _gitService.StashAsync(path, message);
         return FormatResult(result);
@@ -648,7 +677,7 @@ public sealed class GitMcpServer
 
     private async Task<object> ExecuteGitStashPopAsync(IDictionary<string, object?> args)
     {
-        var path = args["repositoryPath"]?.ToString() ?? throw new ArgumentException("repositoryPath is required");
+        var path = GetRequiredString(args, "repositoryPath");
         
         var result = await _gitService.StashPopAsync(path);
         return FormatResult(result);
@@ -656,8 +685,8 @@ public sealed class GitMcpServer
 
     private async Task<object> ExecuteGitDiffAsync(IDictionary<string, object?> args)
     {
-        var path = args["repositoryPath"]?.ToString() ?? throw new ArgumentException("repositoryPath is required");
-        var staged = args.TryGetValue("staged", out var s) && Convert.ToBoolean(s);
+        var path = GetRequiredString(args, "repositoryPath");
+        var staged = GetOptionalBool(args, "staged");
         
         var diff = await _gitService.GetDiffAsync(path, staged);
         return new { success = true, data = diff, type = staged ? "staged" : "working directory" };
@@ -665,8 +694,8 @@ public sealed class GitMcpServer
 
     private async Task<object> ExecuteGitFetchAsync(IDictionary<string, object?> args)
     {
-        var path = args["repositoryPath"]?.ToString() ?? throw new ArgumentException("repositoryPath is required");
-        var remote = args.TryGetValue("remote", out var r) ? r?.ToString() : null;
+        var path = GetRequiredString(args, "repositoryPath");
+        var remote = GetOptionalString(args, "remote");
         
         var result = await _gitService.FetchAsync(path, remote);
         return FormatResult(result);
@@ -674,9 +703,9 @@ public sealed class GitMcpServer
 
     private async Task<object> ExecuteGitRemoteAddAsync(IDictionary<string, object?> args)
     {
-        var path = args["repositoryPath"]?.ToString() ?? throw new ArgumentException("repositoryPath is required");
-        var name = args["name"]?.ToString() ?? throw new ArgumentException("name is required");
-        var url = args["url"]?.ToString() ?? throw new ArgumentException("url is required");
+        var path = GetRequiredString(args, "repositoryPath");
+        var name = GetRequiredString(args, "name");
+        var url = GetRequiredString(args, "url");
         
         var result = await _gitService.AddRemoteAsync(path, name, url);
         return FormatResult(result);
@@ -684,11 +713,11 @@ public sealed class GitMcpServer
 
     private async Task<object> ExecuteGitResetAsync(IDictionary<string, object?> args)
     {
-        var path = args["repositoryPath"]?.ToString() ?? throw new ArgumentException("repositoryPath is required");
-        var mode = args.TryGetValue("mode", out var m) ? m?.ToString() : "mixed";
-        var commit = args.TryGetValue("commit", out var c) ? c?.ToString() : null;
+        var path = GetRequiredString(args, "repositoryPath");
+        var mode = GetOptionalString(args, "mode") ?? DefaultResetMode;
+        var commit = GetOptionalString(args, "commit");
         
-        var result = await _gitService.ResetAsync(path, mode ?? "mixed", commit);
+        var result = await _gitService.ResetAsync(path, mode, commit);
         return FormatResult(result);
     }
 
@@ -741,7 +770,7 @@ public sealed class GitMcpServer
                 {
                     _logger.LogError(ex, "Error processing request");
                     var errorResponse = new McpResponse(
-                        "2.0",
+                        JsonRpcVersion,
                         null,
                         Error: new McpError(-32603, $"Internal error: {ex.Message}")
                     );
@@ -764,26 +793,26 @@ public sealed class GitMcpServer
             "initialize" => HandleInitialize(request),
             "tools/list" => HandleToolsList(request),
             "tools/call" => await HandleToolsCallAsync(request),
-            _ => new McpResponse("2.0", request.Id, Error: new McpError(-32601, "Method not found"))
+            _ => new McpResponse(JsonRpcVersion, request.Id, Error: new McpError(-32601, "Method not found"))
         };
     }
 
     private McpResponse HandleInitialize(McpRequest request)
     {
         return new McpResponse(
-            "2.0",
+            JsonRpcVersion,
             request.Id,
             Result: new
             {
-                protocolVersion = "2024-11-05",
+                protocolVersion = ProtocolVersion,
                 capabilities = new
                 {
                     tools = new { }
                 },
                 serverInfo = new
                 {
-                    name = "git-talk",
-                    version = "1.0.0"
+                    name = ServerName,
+                    version = ServerVersion
                 }
             }
         );
@@ -798,7 +827,7 @@ public sealed class GitMcpServer
             inputSchema = t.InputSchema
         }).ToArray();
 
-        return new McpResponse("2.0", request.Id, Result: new { tools });
+        return new McpResponse(JsonRpcVersion, request.Id, Result: new { tools });
     }
 
     private async Task<McpResponse> HandleToolsCallAsync(McpRequest request)
@@ -806,38 +835,46 @@ public sealed class GitMcpServer
         try
         {
             if (request.Params == null)
-                return new McpResponse("2.0", request.Id, Error: new McpError(-32602, "Invalid params"));
+                return new McpResponse(JsonRpcVersion, request.Id, Error: new McpError(-32602, "Invalid params"));
 
             var paramsObj = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(request.Params.Value.GetRawText());
             if (paramsObj == null || !paramsObj.TryGetValue("name", out var nameElem))
-                return new McpResponse("2.0", request.Id, Error: new McpError(-32602, "Missing tool name"));
+                return new McpResponse(JsonRpcVersion, request.Id, Error: new McpError(-32602, "Missing tool name"));
 
             var toolName = nameElem.GetString();
             if (string.IsNullOrEmpty(toolName) || !_tools.TryGetValue(toolName, out var tool))
-                return new McpResponse("2.0", request.Id, Error: new McpError(-32602, $"Unknown tool: {toolName}"));
+                return new McpResponse(JsonRpcVersion, request.Id, Error: new McpError(-32602, $"Unknown tool: {toolName}"));
 
-            var argsDict = new Dictionary<string, object?>();
-            if (paramsObj.TryGetValue("arguments", out var argsElem))
-            {
-                var args = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(argsElem.GetRawText());
-                if (args != null)
-                {
-                    foreach (var kvp in args)
-                    {
-                        argsDict[kvp.Key] = kvp.Value.ValueKind == JsonValueKind.String
-                            ? kvp.Value.GetString()
-                            : kvp.Value;
-                    }
-                }
-            }
-
+            var argsDict = ParseToolArguments(paramsObj);
             var result = await tool.Handler(argsDict);
-            return new McpResponse("2.0", request.Id, Result: new { content = new[] { new { type = "text", text = JsonSerializer.Serialize(result) } } });
+            
+            return new McpResponse(JsonRpcVersion, request.Id, Result: new { content = new[] { new { type = "text", text = JsonSerializer.Serialize(result) } } });
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error calling tool");
-            return new McpResponse("2.0", request.Id, Error: new McpError(-32603, $"Tool execution failed: {ex.Message}"));
+            return new McpResponse(JsonRpcVersion, request.Id, Error: new McpError(-32603, $"Tool execution failed: {ex.Message}"));
         }
+    }
+
+    private static Dictionary<string, object?> ParseToolArguments(Dictionary<string, JsonElement> paramsObj)
+    {
+        var argsDict = new Dictionary<string, object?>();
+        
+        if (paramsObj.TryGetValue("arguments", out var argsElem))
+        {
+            var args = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(argsElem.GetRawText());
+            if (args != null)
+            {
+                foreach (var kvp in args)
+                {
+                    argsDict[kvp.Key] = kvp.Value.ValueKind == JsonValueKind.String
+                        ? kvp.Value.GetString()
+                        : kvp.Value;
+                }
+            }
+        }
+        
+        return argsDict;
     }
 }
