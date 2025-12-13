@@ -15,6 +15,7 @@ public sealed class GitMcpServer
     private const string ProtocolVersion = "2024-11-05";
     private const string ServerName = "git-talk";
     private const string ServerVersion = "1.0.0";
+    private const string DefaultResetMode = "mixed";
 
     public GitMcpServer(IGitService gitService, ILogger<GitMcpServer> logger)
     {
@@ -529,7 +530,10 @@ public sealed class GitMcpServer
 
     private static bool GetOptionalBool(IDictionary<string, object?> args, string key, bool defaultValue = false)
     {
-        return args.TryGetValue(key, out var value) && Convert.ToBoolean(value);
+        if (!args.TryGetValue(key, out var value))
+            return defaultValue;
+        
+        return Convert.ToBoolean(value);
     }
 
     private static int GetOptionalInt(IDictionary<string, object?> args, string key, int defaultValue)
@@ -710,7 +714,7 @@ public sealed class GitMcpServer
     private async Task<object> ExecuteGitResetAsync(IDictionary<string, object?> args)
     {
         var path = GetRequiredString(args, "repositoryPath");
-        var mode = GetOptionalString(args, "mode") ?? "mixed";
+        var mode = GetOptionalString(args, "mode") ?? DefaultResetMode;
         var commit = GetOptionalString(args, "commit");
         
         var result = await _gitService.ResetAsync(path, mode, commit);
